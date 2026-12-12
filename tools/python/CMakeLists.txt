@@ -66,6 +66,10 @@ endif()
 # platform-specific build extras.
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 pybind11_add_module(_dlib_pybind11 ${python_srcs})
+if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # pybind11 passes non-ASCII string literals to Python as UTF-8.
+    target_compile_options(_dlib_pybind11 PRIVATE /utf-8)
+endif()
 target_link_libraries(_dlib_pybind11 PRIVATE dlib::dlib)
 
 # When invoked from setup.py CMAKE_LIBRARY_OUTPUT_DIRECTORY will be set.  But when you are just building via say
