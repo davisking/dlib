@@ -141,18 +141,18 @@ jobs:
       run: cmake ${{ github.workspace }}/dlib/test -B build -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF
     - name: Build just tests
       run: cmake --build build --config Release --target dtest --parallel 4
-    - name: Test
-      run: build/dtest --runall -q
-    - name: Build examples, etc
-      run: cmake --build build --config Release --parallel 2
 
-    # Test the BLAS bindings
+    # Check BLAS bindings before the general suite, which can fail independently.
     - name: Configure BLAS binding tests
       run: cmake ${{ github.workspace }}/dlib/test/blas_bindings -B build_blas_bindings
     - name: Build blas binding tests
       run: cmake --build build_blas_bindings --config Debug --parallel 4
     - name: Test BLAS bindings
       run: build_blas_bindings/dtest --runall -q
+    - name: Test
+      run: build/dtest --runall -q
+    - name: Build examples, etc
+      run: cmake --build build --config Release --parallel 2
 
   ubuntu-latest-clang-default-avx:
     runs-on: 'ubuntu-latest'
