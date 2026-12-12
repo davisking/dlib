@@ -287,6 +287,22 @@ jobs:
         cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang-cl" -T ClangCL -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
         cmake --build "${{ runner.temp }}/dlib-package-consumer-clang-cl" --config Release --parallel 4
 
+  windows-2022-clang-consumer:
+    # This image ships a standalone Clang compatible with its MSVC STL.
+    runs-on: 'windows-2022'
+    steps:
+    - uses: actions/checkout@v2
+    - name: Install an AVX-enabled MSVC package
+      working-directory: ${{ github.workspace }}
+      run: |
+        cmake . -B "${{ runner.temp }}/dlib-package-build" -DCMAKE_INSTALL_PREFIX="${{ runner.temp }}/dlib-package-install" -DDLIB_NO_GUI_SUPPORT=ON -DDLIB_USE_BLAS=OFF -DDLIB_USE_LAPACK=OFF -DDLIB_USE_CUDA=OFF -DUSE_AVX_INSTRUCTIONS=ON
+        cmake --build "${{ runner.temp }}/dlib-package-build" --config Release --target install --parallel 4
+    - name: Test installed MSVC package with clang++
+      working-directory: ${{ github.workspace }}
+      run: |
+        cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
+        cmake --build "${{ runner.temp }}/dlib-package-consumer-clang" --parallel 4
+
   # Disable this because macos targets aren't working on github actions right now.
   #macos-latest:
   #  runs-on: 'macos-latest'
