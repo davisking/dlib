@@ -93,7 +93,7 @@ jobs:
         cd build
         make -j2
 
-  ubuntu-latest-gcc-11-blas:
+  ubuntu-24-04-gcc-11-blas:
     # Keep GCC 11 on the runner whose system libraries it can link against.
     runs-on: 'ubuntu-24.04'
     steps:
