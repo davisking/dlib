@@ -124,6 +124,36 @@ jobs:
     - name: Test BLAS bindings
       run: build_blas_bindings/dtest --runall -q
 
+  ubuntu-latest-gcc-blas:
+    # Exercise the current Ubuntu system libraries with its native GCC.
+    runs-on: 'ubuntu-latest'
+    env:
+      CC: /usr/bin/gcc
+      CXX: /usr/bin/g++
+    steps:
+    - uses: actions/checkout@v2
+    - name: Install dependencies
+      run: |
+        sudo apt update
+        sudo apt install libwebp-dev libavformat-dev libavcodec-dev libavdevice-dev libavfilter-dev libswresample-dev libswscale-dev libavutil-dev
+        sudo apt install libopenblas-dev liblapack-dev
+    - name: Configure
+      run: cmake ${{ github.workspace }}/dlib/test -B build -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF
+    - name: Build just tests
+      run: cmake --build build --config Release --target dtest --parallel 4
+    - name: Test
+      run: build/dtest --runall -q
+    - name: Build examples, etc
+      run: cmake --build build --config Release --parallel 2
+
+    # Test the BLAS bindings
+    - name: Configure BLAS binding tests
+      run: cmake ${{ github.workspace }}/dlib/test/blas_bindings -B build_blas_bindings
+    - name: Build blas binding tests
+      run: cmake --build build_blas_bindings --config Debug --parallel 4
+    - name: Test BLAS bindings
+      run: build_blas_bindings/dtest --runall -q
+
   ubuntu-latest-clang-default-avx:
     runs-on: 'ubuntu-latest'
     steps:
@@ -252,6 +282,7 @@ jobs:
         cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-msvc" -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
         cmake --build "${{ runner.temp }}/dlib-package-consumer-msvc" --config Release --parallel 4
     - name: Test installed MSVC package with clang++
+      shell: pwsh
       working-directory: ${{ github.workspace }}
       run: |
         # Use Visual Studio's LLVM, not the older standalone LLVM on PATH.
@@ -260,7 +291,7 @@ jobs:
         if (-not $clangxx) { throw 'Visual Studio x64 clang++ was not found' }
         & $clangxx --version
         if ($LASTEXITCODE -ne 0) { throw 'Could not run Visual Studio clang++' }
-        cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang" -G Ninja -DCMAKE_CXX_COMPILER="$clangxx" -DCMAKE_BUILD_TYPE=Release -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
+        cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang" -G Ninja "-DCMAKE_CXX_COMPILER=$clangxx" -DCMAKE_BUILD_TYPE=Release -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
         cmake --build "${{ runner.temp }}/dlib-package-consumer-clang" --parallel 4
     - name: Test installed MSVC package with clang-cl
       working-directory: ${{ github.workspace }}
