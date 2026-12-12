@@ -94,7 +94,8 @@ jobs:
         make -j2
 
   ubuntu-latest-gcc-11-blas:
-    runs-on: 'ubuntu-latest'
+    # Keep GCC 11 on the runner whose system libraries it can link against.
+    runs-on: 'ubuntu-24.04'
     steps:
     - uses: actions/checkout@v2
     - name: Install dependencies
@@ -253,7 +254,13 @@ jobs:
     - name: Test installed MSVC package with clang++
       working-directory: ${{ github.workspace }}
       run: |
-        cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
+        # Use Visual Studio's LLVM, not the older standalone LLVM on PATH.
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        $clangxx = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -find 'VC\Tools\Llvm\x64\bin\clang++.exe'
+        if (-not $clangxx) { throw 'Visual Studio x64 clang++ was not found' }
+        & $clangxx --version
+        if ($LASTEXITCODE -ne 0) { throw 'Could not run Visual Studio clang++' }
+        cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang" -G Ninja -DCMAKE_CXX_COMPILER="$clangxx" -DCMAKE_BUILD_TYPE=Release -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
         cmake --build "${{ runner.temp }}/dlib-package-consumer-clang" --parallel 4
     - name: Test installed MSVC package with clang-cl
       working-directory: ${{ github.workspace }}
