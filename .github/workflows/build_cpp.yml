@@ -93,8 +93,9 @@ jobs:
         cd build
         make -j2
 
-  ubuntu-latest-gcc-11-blas:
-    runs-on: 'ubuntu-latest'
+  ubuntu-24-04-gcc-11-blas:
+    # Keep GCC 11 on the runner whose system libraries it can link against.
+    runs-on: 'ubuntu-24.04'
     steps:
     - uses: actions/checkout@v2
     - name: Install dependencies
@@ -122,6 +123,36 @@ jobs:
       run: cmake --build build_blas_bindings --config Debug --parallel 4
     - name: Test BLAS bindings
       run: build_blas_bindings/dtest --runall -q
+
+  ubuntu-latest-gcc-blas:
+    # Exercise the current Ubuntu system libraries with its native GCC.
+    runs-on: 'ubuntu-latest'
+    env:
+      CC: /usr/bin/gcc
+      CXX: /usr/bin/g++
+    steps:
+    - uses: actions/checkout@v2
+    - name: Install dependencies
+      run: |
+        sudo apt update
+        sudo apt install libwebp-dev libavformat-dev libavcodec-dev libavdevice-dev libavfilter-dev libswresample-dev libswscale-dev libavutil-dev
+        sudo apt install libopenblas-dev liblapack-dev
+    - name: Configure
+      run: cmake ${{ github.workspace }}/dlib/test -B build -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF
+    - name: Build just tests
+      run: cmake --build build --config Release --target dtest --parallel 4
+
+    # Check BLAS bindings before the general suite, which can fail independently.
+    - name: Configure BLAS binding tests
+      run: cmake ${{ github.workspace }}/dlib/test/blas_bindings -B build_blas_bindings
+    - name: Build blas binding tests
+      run: cmake --build build_blas_bindings --config Debug --parallel 4
+    - name: Test BLAS bindings
+      run: build_blas_bindings/dtest --runall -q
+    - name: Test
+      run: build/dtest --runall -q
+    - name: Build examples, etc
+      run: cmake --build build --config Release --parallel 2
 
   ubuntu-latest-clang-default-avx:
     runs-on: 'ubuntu-latest'
@@ -250,16 +281,27 @@ jobs:
       run: |
         cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-msvc" -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
         cmake --build "${{ runner.temp }}/dlib-package-consumer-msvc" --config Release --parallel 4
-    - name: Test installed MSVC package with clang++
-      working-directory: ${{ github.workspace }}
-      run: |
-        cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
-        cmake --build "${{ runner.temp }}/dlib-package-consumer-clang" --parallel 4
     - name: Test installed MSVC package with clang-cl
       working-directory: ${{ github.workspace }}
       run: |
         cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang-cl" -T ClangCL -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
         cmake --build "${{ runner.temp }}/dlib-package-consumer-clang-cl" --config Release --parallel 4
+
+  windows-2022-clang-consumer:
+    # This image ships a standalone Clang compatible with its MSVC STL.
+    runs-on: 'windows-2022'
+    steps:
+    - uses: actions/checkout@v2
+    - name: Install an AVX-enabled MSVC package
+      working-directory: ${{ github.workspace }}
+      run: |
+        cmake . -B "${{ runner.temp }}/dlib-package-build" -DCMAKE_INSTALL_PREFIX="${{ runner.temp }}/dlib-package-install" -DDLIB_NO_GUI_SUPPORT=ON -DDLIB_USE_BLAS=OFF -DDLIB_USE_LAPACK=OFF -DDLIB_USE_CUDA=OFF -DUSE_AVX_INSTRUCTIONS=ON
+        cmake --build "${{ runner.temp }}/dlib-package-build" --config Release --target install --parallel 4
+    - name: Test installed MSVC package with clang++
+      working-directory: ${{ github.workspace }}
+      run: |
+        cmake dlib/cmake_utils/test_for_dlib_config -B "${{ runner.temp }}/dlib-package-consumer-clang" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -Ddlib_DIR="${{ runner.temp }}/dlib-package-install/lib/cmake/dlib" -DDLIB_CONFIG_TEST_EXPECT_AVX=ON
+        cmake --build "${{ runner.temp }}/dlib-package-consumer-clang" --parallel 4
 
   # Disable this because macos targets aren't working on github actions right now.
   #macos-latest:
