@@ -2594,6 +2594,159 @@ namespace
         return delta / size;
     }
 
+    void put_le(std::string& out, unsigned long value, int num_bytes)
+    {
+        for (int i = 0; i < num_bytes; ++i)
+            out += static_cast<char>((value >> (8*i))&0xFF);
+    }
+
+    std::string bmp_file(
+        long nr,
+        long nc,
+        unsigned long header_size,
+        int bits_per_pixel,
+        unsigned long compression,
+        const std::vector<rgb_pixel>& palette,
+        const std::string& pixel_data
+    )
+    {
+        const unsigned long data_offset = 14 + header_size + 4*palette.size();
+        std::string out = "BM";
+        put_le(out, data_offset + pixel_data.size(), 4);
+        put_le(out, 0, 4);
+        put_le(out, data_offset, 4);
+        put_le(out, header_size, 4);
+        put_le(out, nc, 4);
+        put_le(out, nr, 4);
+        put_le(out, 1, 2);
+        put_le(out, bits_per_pixel, 2);
+        put_le(out, compression, 4);
+        put_le(out, pixel_data.size(), 4);
+        put_le(out, 0, 8);
+        put_le(out, palette.size(), 4);
+        put_le(out, 0, 4);
+        out.append(header_size-40, '\x7F');
+        for (auto& p : palette)
+        {
+            out += static_cast<char>(p.blue);
+            out += static_cast<char>(p.green);
+            out += static_cast<char>(p.red);
+            out += '\0';
+        }
+        return out + pixel_data;
+    }
+
+    void test_load_bmp(int bits_per_pixel, long num_colors)
+    {
+        print_spinner();
+        dlib::rand rnd;
+        const long nr = 3;
+
+        std::vector<rgb_pixel> palette(num_colors);
+        for (auto& p : palette)
+            p = rgb_pixel(rnd.get_random_8bit_number(), rnd.get_random_8bit_number(), rnd.get_random_8bit_number());
+
+        // 40, 108 and 124 are the sizes of the V3, V4 and V5 headers.
+        for (const unsigned long header_size : {40, 108, 124})
+        {
+            for (long nc = 1; nc <= 40; ++nc)
+            {
+                matrix<rgb_pixel> img(nr,nc);
+                std::string pixel_data;
+                for (long r = nr-1; r >= 0; --r)
+                {
+                    std::string row;
+                    int bits = 0;
+                    int bits_used = 0;
+                    for (long c = 0; c < nc; ++c)
+                    {
+                        if (num_colors == 0)
+                        {
+                            img(r,c) = rgb_pixel(rnd.get_random_8bit_number(), rnd.get_random_8bit_number(), rnd.get_random_8bit_number());
+                            row += static_cast<char>(img(r,c).blue);
+                            row += static_cast<char>(img(r,c).green);
+                            row += static_cast<char>(img(r,c).red);
+                            continue;
+                        }
+
+                        const int color = rnd.get_random_32bit_number()%num_colors;
+                        img(r,c) = palette[color];
+                        bits = (bits << bits_per_pixel) | color;
+                        bits_used += bits_per_pixel;
+                        if (bits_used == 8 || c+1 == nc)
+                        {
+                            row += static_cast<char>(bits << (8-bits_used));
+                            bits = 0;
+                            bits_used = 0;
+                        }
+                    }
+                    // rows are padded to a multiple of 4 bytes
+                    while (row.size()%4 != 0)
+                        row += '\0';
+                    pixel_data += row;
+                }
+
+                istringstream sin(bmp_file(nr, nc, header_size, bits_per_pixel, 0, palette, pixel_data));
+                matrix<rgb_pixel> img2;
+                load_bmp(img2, sin);
+                DLIB_TEST_MSG(img == img2, "bits_per_pixel: " << bits_per_pixel << "  num_colors: " << num_colors
+                    << "  header_size: " << header_size << "  nc: " << nc);
+                // all of the file was read, but nothing after it
+                DLIB_TEST(sin.peek() == EOF);
+            }
+        }
+    }
+
+    void test_load_bmp_rle8()
+    {
+        print_spinner();
+        dlib::rand rnd;
+        const long nr = 5;
+
+        std::vector<rgb_pixel> palette;
+        for (int i = 0; i < 50; ++i)
+            palette.push_back(rgb_pixel(i, 100+i, 200+i));
+
+        for (long nc = 1; nc <= 40; ++nc)
+        {
+            matrix<rgb_pixel> img(nr,nc);
+            std::string pixel_data;
+            for (long r = nr-1; r >= 0; --r)
+            {
+                long c = 0;
+                while (c < nc)
+                {
+                    const long run = std::min<long>(nc-c, 1+rnd.get_random_32bit_number()%9);
+                    // Runs of at least 3 pixels can be stored uncompressed, padded to an even number of bytes.
+                    const bool uncompressed = run >= 3 && rnd.get_random_32bit_number()%2 == 0;
+                    int color = rnd.get_random_32bit_number()%palette.size();
+                    pixel_data += static_cast<char>(uncompressed ? 0 : run);
+                    pixel_data += static_cast<char>(uncompressed ? run : color);
+                    for (long i = 0; i < run; ++i, ++c)
+                    {
+                        if (uncompressed)
+                        {
+                            color = rnd.get_random_32bit_number()%palette.size();
+                            pixel_data += static_cast<char>(color);
+                        }
+                        img(r,c) = palette[color];
+                    }
+                    if (uncompressed && run%2 == 1)
+                        pixel_data += '\0';
+                }
+                // end of the row, or of the image
+                pixel_data += '\0';
+                pixel_data += static_cast<char>(r == 0 ? 1 : 0);
+            }
+
+            istringstream sin(bmp_file(nr, nc, 40, 8, 1, palette, pixel_data));
+            matrix<rgb_pixel> img2;
+            load_bmp(img2, sin);
+            DLIB_TEST_MSG(img == img2, "nc: " << nc);
+            DLIB_TEST(sin.peek() == EOF);
+        }
+    }
+
     void test_webp()
     {
 #ifdef DLIB_WEBP_SUPPORT
@@ -2788,6 +2941,13 @@ namespace
             test_interpolate_bilinear();
             test_letterbox_image();
             test_draw_string();
+            test_load_bmp(1, 2);
+            test_load_bmp(4, 16);
+            test_load_bmp(4, 5);
+            test_load_bmp(8, 256);
+            test_load_bmp(8, 100);
+            test_load_bmp(24, 0);
+            test_load_bmp_rle8();
             test_webp();
         }
     } a;

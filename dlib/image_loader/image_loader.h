@@ -107,8 +107,28 @@ namespace dlib
             biCompression = a | (b<<8) | (c<<16) | (d<<24);
 
 
-            if (biSize != 40)
+            if (biSize < 40)
                 throw image_load_error("bmp load error 6: header too small");
+
+            // Newer versions of the header only append fields we don't need, so skip them.
+            for (unsigned long header_left = biSize - 40; header_left != 0; )
+            {
+                const long to_read = (long)std::min(header_left, (unsigned long)sizeof(buf));
+                if (in.sgetn(reinterpret_cast<char*>(buf), to_read) != to_read)
+                    throw image_load_error("bmp load error 5: file too short");
+                bytes_read_so_far += to_read;
+                header_left -= to_read;
+            }
+
+            // Run length encoding of 8 bit images is the only kind of compression supported here.
+            if (biCompression != 0 && !(biCompression == 1 && biBitCount == 8) && biBitCount != 16 && biBitCount != 32)
+                throw image_load_error("bmp load error 7: unsupported compression method");
+
+            // The color palette is everything between the header and the pixel data.  It has fewer
+            // entries than biBitCount allows if the image doesn't use that many colors.
+            const unsigned long stored_colors = bfOffBits > bytes_read_so_far ? (bfOffBits - bytes_read_so_far)/4 : 0;
+            if (biBitCount <= 8 && stored_colors == 0)
+                throw image_load_error("bmp load error 20: color palette missing");
 
             image.set_size(biHeight, biWidth);
 
@@ -121,14 +141,14 @@ namespace dlib
                         if (bfSize - bfOffBits == biWidth*biHeight/8)
                             padding = 0;
                         else
-                            padding = 4 - ((biWidth+7)/8)%4;
+                            padding = (4 - ((biWidth+7)/8)%4)%4;
 
                         const unsigned int palette_size = 2;
-                        unsigned char red[palette_size];
-                        unsigned char green[palette_size];
-                        unsigned char blue[palette_size];
+                        unsigned char red[palette_size] = {};
+                        unsigned char green[palette_size] = {};
+                        unsigned char blue[palette_size] = {};
 
-                        for (unsigned int i = 0; i < palette_size; ++i)
+                        for (unsigned int i = 0; i < palette_size && i < stored_colors; ++i)
                         {
                             if (in.sgetn(reinterpret_cast<char*>(buf),4) != 4)
                             {
@@ -196,14 +216,14 @@ namespace dlib
                         if (bfSize - bfOffBits == biWidth*biHeight/2)
                             padding = 0;
                         else
-                            padding = 4 - ((biWidth+1)/2)%4;
+                            padding = (4 - ((biWidth+1)/2)%4)%4;
 
                         const unsigned int palette_size = 16;
-                        unsigned char red[palette_size];
-                        unsigned char green[palette_size];
-                        unsigned char blue[palette_size];
+                        unsigned char red[palette_size] = {};
+                        unsigned char green[palette_size] = {};
+                        unsigned char blue[palette_size] = {};
 
-                        for (unsigned int i = 0; i < palette_size; ++i)
+                        for (unsigned int i = 0; i < palette_size && i < stored_colors; ++i)
                         {
                             if (in.sgetn(reinterpret_cast<char*>(buf),4) != 4)
                             {
@@ -268,7 +288,7 @@ namespace dlib
                         if (bfSize - bfOffBits == biWidth*biHeight)
                             padding = 0;
                         else
-                            padding = 4 - biWidth%4;
+                            padding = (4 - biWidth%4)%4;
 
                         // check for this case.  It shouldn't happen but some BMP writers screw up the files
                         // so we have to do this.
@@ -276,11 +296,11 @@ namespace dlib
                             padding = 0;
 
                         const unsigned int palette_size = 256;
-                        unsigned char red[palette_size];
-                        unsigned char green[palette_size];
-                        unsigned char blue[palette_size];
+                        unsigned char red[palette_size] = {};
+                        unsigned char green[palette_size] = {};
+                        unsigned char blue[palette_size] = {};
 
-                        for (unsigned int i = 0; i < palette_size; ++i)
+                        for (unsigned int i = 0; i < palette_size && i < stored_colors; ++i)
                         {
                             if (in.sgetn(reinterpret_cast<char*>(buf),4) != 4)
                             {
@@ -404,7 +424,7 @@ namespace dlib
 
                                     // if we read an uneven number of bytes then we need to read and
                                     // discard the next byte.
-                                    if ((command&1) != 1)
+                                    if ((command&1) == 1)
                                     {
                                         if (in.sgetn(reinterpret_cast<char*>(buf),1) != 1)
                                         {
@@ -452,7 +472,7 @@ namespace dlib
                         if (bfSize - bfOffBits == biWidth*biHeight*3)
                             padding = 0;
                         else
-                            padding = 4 - (biWidth*3)%4;
+                            padding = (4 - (biWidth*3)%4)%4;
 
                         // check for this case.  It shouldn't happen but some BMP writers screw up the files
                         // so we have to do this.
