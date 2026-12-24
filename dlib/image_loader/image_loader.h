@@ -115,8 +115,13 @@ namespace dlib
             // BITMAPINFOHEADER, V2/V3, BITMAPV4HEADER and BITMAPV5HEADER.
             if (biSize != 40 && biSize != 52 && biSize != 56 && biSize != 108 && biSize != 124)
                 throw image_load_error("bmp load error 6: unsupported header size");
-            if (bfOffBits < 14 + biSize || bfOffBits > bfSize)
+            if (bfOffBits < 14 + biSize)
                 throw image_load_error("bmp load error: invalid pixel data offset");
+
+            // Some programs write a bfSize that is too small, for example because it doesn't count the
+            // palette.  When it leaves no room for the pixels it says nothing about how they are padded.
+            const bool has_data_size = bfSize > bfOffBits;
+            const unsigned long data_size = has_data_size ? bfSize - bfOffBits : 0;
 
             // Newer versions of the header only append fields we don't need, so skip them.
             for (unsigned long header_left = biSize - 40; header_left != 0; )
@@ -152,7 +157,7 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight/8)
+                        if (has_data_size && data_size == biWidth*biHeight/8)
                             padding = 0;
                         else
                             padding = (4 - ((biWidth+7)/8)%4)%4;
@@ -229,7 +234,7 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight/2)
+                        if (has_data_size && data_size == biWidth*biHeight/2)
                             padding = 0;
                         else
                             padding = (4 - ((biWidth+1)/2)%4)%4;
@@ -305,14 +310,14 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight)
+                        if (has_data_size && data_size == biWidth*biHeight)
                             padding = 0;
                         else
                             padding = (4 - biWidth%4)%4;
 
                         // check for this case.  It shouldn't happen but some BMP writers screw up the files
                         // so we have to do this.
-                        if (biHeight*(biWidth+padding) > bfSize - bfOffBits)
+                        if (has_data_size && biHeight*(biWidth+padding) > data_size)
                             padding = 0;
 
                         const unsigned int palette_size = 256;
@@ -496,14 +501,14 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight*3)
+                        if (has_data_size && data_size == biWidth*biHeight*3)
                             padding = 0;
                         else
                             padding = (4 - (biWidth*3)%4)%4;
 
                         // check for this case.  It shouldn't happen but some BMP writers screw up the files
                         // so we have to do this.
-                        if (biHeight*(biWidth*3+padding) > bfSize - bfOffBits)
+                        if (has_data_size && biHeight*(biWidth*3+padding) > data_size)
                             padding = 0;
                         
                         // seek to the start of the pixel data

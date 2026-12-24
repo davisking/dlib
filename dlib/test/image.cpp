@@ -2841,6 +2841,58 @@ namespace
         DLIB_TEST(sin.peek() == EOF);
     }
 
+    void test_load_bmp_wrong_file_size()
+    {
+        print_spinner();
+        dlib::rand rnd;
+        const long nr = 3;
+
+        std::vector<rgb_pixel> palette(256);
+        for (auto& p : palette)
+            p = rgb_pixel(rnd.get_random_8bit_number(), rnd.get_random_8bit_number(), rnd.get_random_8bit_number());
+
+        for (long nc = 1; nc <= 8; ++nc)
+        {
+            matrix<rgb_pixel> img(nr,nc);
+            std::string pixel_data;
+            for (long r = nr-1; r >= 0; --r)
+            {
+                for (long c = 0; c < nc; ++c)
+                {
+                    const unsigned char color = rnd.get_random_8bit_number();
+                    img(r,c) = palette[color];
+                    pixel_data += static_cast<char>(color);
+                }
+                while (pixel_data.size()%4 != 0)
+                    pixel_data += '\0';
+            }
+
+            std::string bmp = bmp_file(nr, nc, 40, 8, 0, palette, pixel_data);
+            // As in the theme bitmaps of ReactOS, where the palette isn't counted, then no size at
+            // all, and then a size that ends where the pixels start.
+            const unsigned long data_offset = bmp.size() - pixel_data.size();
+            for (const unsigned long file_size : {54 + (unsigned long)pixel_data.size(), 0UL, data_offset})
+            {
+                std::string field;
+                put_le(field, file_size, 4);
+                bmp.replace(2, 4, field);
+
+                istringstream sin(bmp);
+                matrix<rgb_pixel> img2;
+                load_bmp(img2, sin);
+                DLIB_TEST_MSG(img == img2, "file_size: " << file_size << "  nc: " << nc);
+                DLIB_TEST(sin.peek() == EOF);
+
+                // A file that really ends too early is still an error.
+                istringstream truncated(bmp.substr(0, bmp.size()-4));
+                bool failed = false;
+                try { load_bmp(img2, truncated); }
+                catch (const image_load_error&) { failed = true; }
+                DLIB_TEST_MSG(failed, "file_size: " << file_size << "  nc: " << nc);
+            }
+        }
+    }
+
     void test_webp()
     {
 #ifdef DLIB_WEBP_SUPPORT
@@ -3043,6 +3095,7 @@ namespace
             test_load_bmp(24, 0);
             test_load_bmp_rle8();
             test_bmp_palette_validation();
+            test_load_bmp_wrong_file_size();
             test_webp();
         }
     } a;
