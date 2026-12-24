@@ -2607,10 +2607,11 @@ namespace
         int bits_per_pixel,
         unsigned long compression,
         const std::vector<rgb_pixel>& palette,
-        const std::string& pixel_data
+        const std::string& pixel_data,
+        const std::string& gap = ""
     )
     {
-        const unsigned long data_offset = 14 + header_size + 4*palette.size();
+        const unsigned long data_offset = 14 + header_size + 4*palette.size() + gap.size();
         std::string out = "BM";
         put_le(out, data_offset + pixel_data.size(), 4);
         put_le(out, 0, 4);
@@ -2622,10 +2623,25 @@ namespace
         put_le(out, bits_per_pixel, 2);
         put_le(out, compression, 4);
         put_le(out, pixel_data.size(), 4);
-        put_le(out, 0, 8);
+        put_le(out, 0, 4); // biXPelsPerMeter
+        put_le(out, 0, 4); // biYPelsPerMeter
         put_le(out, palette.size(), 4);
         put_le(out, 0, 4);
-        out.append(header_size-40, '\x7F');
+        if (header_size >= 108)
+        {
+            out.append(16, '\0'); // unused color masks for BI_RGB/BI_RLE8
+            put_le(out, 0x73524742, 4); // LCS_sRGB
+            out.append(48, '\0'); // endpoints and gamma (unused for sRGB)
+            if (header_size == 124)
+            {
+                put_le(out, 4, 4); // LCS_GM_IMAGES
+                out.append(12, '\0'); // no embedded profile, reserved field zero
+            }
+        }
+        else
+        {
+            out.append(header_size-40, '\0');
+        }
         for (auto& p : palette)
         {
             out += static_cast<char>(p.blue);
@@ -2633,7 +2649,7 @@ namespace
             out += static_cast<char>(p.red);
             out += '\0';
         }
-        return out + pixel_data;
+        return out + gap + pixel_data;
     }
 
     void test_load_bmp(int bits_per_pixel, long num_colors)
@@ -2646,8 +2662,8 @@ namespace
         for (auto& p : palette)
             p = rgb_pixel(rnd.get_random_8bit_number(), rnd.get_random_8bit_number(), rnd.get_random_8bit_number());
 
-        // 40, 108 and 124 are the sizes of the V3, V4 and V5 headers.
-        for (const unsigned long header_size : {40, 108, 124})
+        // BITMAPINFOHEADER, V2/V3, BITMAPV4HEADER and BITMAPV5HEADER.
+        for (const unsigned long header_size : {40, 52, 56, 108, 124})
         {
             for (long nc = 1; nc <= 40; ++nc)
             {
@@ -2745,6 +2761,84 @@ namespace
             DLIB_TEST_MSG(img == img2, "nc: " << nc);
             DLIB_TEST(sin.peek() == EOF);
         }
+    }
+
+    void test_bmp_palette_validation()
+    {
+        print_spinner();
+        const std::vector<rgb_pixel> palette = {rgb_pixel(12, 34, 56)};
+        const std::string gap("\x12\x34\x56\0", 4);
+        const auto rejects = [](const std::string& bmp)
+        {
+            istringstream sin(bmp);
+            matrix<rgb_pixel> img(1,1);
+            try
+            {
+                load_bmp(img, sin);
+                DLIB_TEST_MSG(false, "Expected image_load_error");
+            }
+            catch (const image_load_error&)
+            {
+                DLIB_TEST(img.size() == 0);
+            }
+        };
+        const auto with_field = [](std::string bmp, size_t offset, unsigned long value)
+        {
+            std::string field;
+            put_le(field, value, 4);
+            bmp.replace(offset, 4, field);
+            return bmp;
+        };
+        const size_t bfOffBits = 10;
+        const size_t biSize = 14;
+        const size_t biClrUsed = 46;
+
+        // The gap is not part of the palette.  Unused bits in a partial byte
+        // and row padding need not be zero, and must not be treated as indices.
+        for (int bpp : {1, 4, 8})
+        {
+            std::string data(1, static_cast<char>(bpp == 1 ? 0x7F : bpp == 4 ? 0x0F : 0));
+            data += gap.substr(0,3);
+            for (int height : {1, -1})
+            {
+                istringstream sin(bmp_file(height, 1, 40, bpp, 0, palette, data, gap));
+                matrix<rgb_pixel> img;
+                load_bmp(img, sin);
+                DLIB_TEST(img.nr() == 1 && img.nc() == 1 && img(0,0) == palette[0]);
+                DLIB_TEST(sin.peek() == EOF);
+            }
+
+            const std::string valid = bmp_file(1, 1, 40, bpp, 0, palette, data, gap);
+            std::string invalid = valid;
+            invalid[invalid.size()-4] = static_cast<char>(bpp == 1 ? 0x80 : bpp == 4 ? 0x10 : 1);
+            rejects(invalid); // index 1 is outside the declared palette, even with a gap
+
+            const std::string no_gap = bmp_file(1, 1, 40, bpp, 0, palette, data);
+            rejects(with_field(no_gap, biClrUsed, 0)); // default full palette is missing
+            rejects(with_field(no_gap, biClrUsed, 2)); // declared palette is truncated
+            rejects(with_field(valid, biClrUsed, (1UL << bpp) + 1)); // too many entries
+            rejects(with_field(valid, bfOffBits, 53)); // overlaps the DIB header
+            rejects(with_field(valid, bfOffBits, valid.size()+1)); // beyond the file
+            rejects(with_field(valid, biSize, 41)); // unknown DIB header size
+
+            if (bpp == 4)
+                rejects(bmp_file(1, 2, 40, 4, 0, palette, std::string("\x01\0\0\0", 4), gap));
+            if (bpp == 8)
+            {
+                // Invalid palette indices in encoded and absolute RLE8 runs.
+                rejects(bmp_file(1, 1, 40, 8, 1, palette, std::string("\1\1\0\1", 4), gap));
+                rejects(bmp_file(1, 3, 40, 8, 1, palette, std::string("\0\3\0\1\0\0\0\1", 8), gap));
+            }
+        }
+
+        // A zero biClrUsed means all entries are present, not an empty palette.
+        const std::vector<rgb_pixel> full_palette = {rgb_pixel(12,34,56), rgb_pixel(78,90,123)};
+        const std::string bmp = bmp_file(1, 1, 40, 1, 0, full_palette, std::string("\x80\0\0\0", 4), gap);
+        istringstream sin(with_field(bmp, biClrUsed, 0));
+        matrix<rgb_pixel> img;
+        load_bmp(img, sin);
+        DLIB_TEST(img.nr() == 1 && img.nc() == 1 && img(0,0) == full_palette[1]);
+        DLIB_TEST(sin.peek() == EOF);
     }
 
     void test_webp()
@@ -2948,6 +3042,7 @@ namespace
             test_load_bmp(8, 100);
             test_load_bmp(24, 0);
             test_load_bmp_rle8();
+            test_bmp_palette_validation();
             test_webp();
         }
     } a;
