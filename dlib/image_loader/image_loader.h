@@ -46,6 +46,7 @@ namespace dlib
             int32 biHeight;
             unsigned short biBitCount;
             unsigned long biCompression;
+            unsigned long biClrUsed;
             unsigned long a, b, c, d, i;
 
             std::streambuf& in = *in_.rdbuf();
@@ -107,8 +108,46 @@ namespace dlib
             biCompression = a | (b<<8) | (c<<16) | (d<<24);
 
 
-            if (biSize != 40)
-                throw image_load_error("bmp load error 6: header too small");
+            i = 32;
+            a = buf[i]; b = buf[i+1]; c = buf[i+2]; d = buf[i+3];
+            biClrUsed = a | (b<<8) | (c<<16) | (d<<24);
+
+            // BITMAPINFOHEADER, V2/V3, BITMAPV4HEADER and BITMAPV5HEADER.
+            if (biSize != 40 && biSize != 52 && biSize != 56 && biSize != 108 && biSize != 124)
+                throw image_load_error("bmp load error 6: unsupported header size");
+            if (bfOffBits < 14 + biSize)
+                throw image_load_error("bmp load error: invalid pixel data offset");
+
+            // Some programs write a bfSize that is too small, for example because it doesn't count the
+            // palette.  When it leaves no room for the pixels it says nothing about how they are padded.
+            const bool has_data_size = bfSize > bfOffBits;
+            const unsigned long data_size = has_data_size ? bfSize - bfOffBits : 0;
+
+            // Newer versions of the header only append fields we don't need, so skip them.
+            for (unsigned long header_left = biSize - 40; header_left != 0; )
+            {
+                const long to_read = (long)std::min(header_left, (unsigned long)sizeof(buf));
+                if (in.sgetn(reinterpret_cast<char*>(buf), to_read) != to_read)
+                    throw image_load_error("bmp load error 5: file too short");
+                bytes_read_so_far += to_read;
+                header_left -= to_read;
+            }
+
+            // Run length encoding of 8 bit images is the only kind of compression supported here.
+            if (biCompression != 0 && !(biCompression == 1 && biBitCount == 8) && biBitCount != 16 && biBitCount != 32)
+                throw image_load_error("bmp load error 7: unsupported compression method");
+
+            // biClrUsed specifies the number of palette entries.  Zero means the
+            // maximum for this bit depth.  There may be unrelated data between
+            // the palette and bfOffBits, so do not infer the palette size from the gap.
+            unsigned long stored_colors = 0;
+            if (biBitCount == 1 || biBitCount == 4 || biBitCount == 8)
+            {
+                const unsigned long palette_size = 1UL << biBitCount;
+                stored_colors = biClrUsed == 0 ? palette_size : biClrUsed;
+                if (stored_colors > palette_size || stored_colors > (bfOffBits - bytes_read_so_far)/4)
+                    throw image_load_error("bmp load error 20: invalid color palette size");
+            }
 
             image.set_size(biHeight, biWidth);
 
@@ -118,17 +157,17 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight/8)
+                        if (has_data_size && data_size == biWidth*biHeight/8)
                             padding = 0;
                         else
-                            padding = 4 - ((biWidth+7)/8)%4;
+                            padding = (4 - ((biWidth+7)/8)%4)%4;
 
                         const unsigned int palette_size = 2;
-                        unsigned char red[palette_size];
-                        unsigned char green[palette_size];
-                        unsigned char blue[palette_size];
+                        unsigned char red[palette_size] = {};
+                        unsigned char green[palette_size] = {};
+                        unsigned char blue[palette_size] = {};
 
-                        for (unsigned int i = 0; i < palette_size; ++i)
+                        for (unsigned int i = 0; i < stored_colors; ++i)
                         {
                             if (in.sgetn(reinterpret_cast<char*>(buf),4) != 4)
                             {
@@ -175,6 +214,8 @@ namespace dlib
 
                                 for (int i = 0; i < 8 && col+i < biWidth; ++i)
                                 {
+                                    if (pixels[i] >= stored_colors)
+                                        throw image_load_error("bmp load error: invalid color palette index");
                                     rgb_pixel p;
                                     p.red   = red[pixels[i]];
                                     p.green = green[pixels[i]];
@@ -193,17 +234,17 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight/2)
+                        if (has_data_size && data_size == biWidth*biHeight/2)
                             padding = 0;
                         else
-                            padding = 4 - ((biWidth+1)/2)%4;
+                            padding = (4 - ((biWidth+1)/2)%4)%4;
 
                         const unsigned int palette_size = 16;
-                        unsigned char red[palette_size];
-                        unsigned char green[palette_size];
-                        unsigned char blue[palette_size];
+                        unsigned char red[palette_size] = {};
+                        unsigned char green[palette_size] = {};
+                        unsigned char blue[palette_size] = {};
 
-                        for (unsigned int i = 0; i < palette_size; ++i)
+                        for (unsigned int i = 0; i < stored_colors; ++i)
                         {
                             if (in.sgetn(reinterpret_cast<char*>(buf),4) != 4)
                             {
@@ -240,6 +281,8 @@ namespace dlib
                                 const unsigned char pixel1 = (buf[0]>>4);
                                 const unsigned char pixel2 = (buf[0]&0x0F);
 
+                                if (pixel1 >= stored_colors)
+                                    throw image_load_error("bmp load error: invalid color palette index");
                                 rgb_pixel p;
                                 p.red = red[pixel1];
                                 p.green = green[pixel1];
@@ -248,6 +291,8 @@ namespace dlib
 
                                 if (col+1 < biWidth)
                                 {
+                                    if (pixel2 >= stored_colors)
+                                        throw image_load_error("bmp load error: invalid color palette index");
                                     p.red   = red[pixel2];
                                     p.green = green[pixel2];
                                     p.blue  = blue[pixel2];
@@ -265,22 +310,22 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight)
+                        if (has_data_size && data_size == biWidth*biHeight)
                             padding = 0;
                         else
-                            padding = 4 - biWidth%4;
+                            padding = (4 - biWidth%4)%4;
 
                         // check for this case.  It shouldn't happen but some BMP writers screw up the files
                         // so we have to do this.
-                        if (biHeight*(biWidth+padding) > bfSize - bfOffBits)
+                        if (has_data_size && biHeight*(biWidth+padding) > data_size)
                             padding = 0;
 
                         const unsigned int palette_size = 256;
-                        unsigned char red[palette_size];
-                        unsigned char green[palette_size];
-                        unsigned char blue[palette_size];
+                        unsigned char red[palette_size] = {};
+                        unsigned char green[palette_size] = {};
+                        unsigned char blue[palette_size] = {};
 
-                        for (unsigned int i = 0; i < palette_size; ++i)
+                        for (unsigned int i = 0; i < stored_colors; ++i)
                         {
                             if (in.sgetn(reinterpret_cast<char*>(buf),4) != 4)
                             {
@@ -318,6 +363,8 @@ namespace dlib
                                         throw image_load_error("bmp load error 21.8: file too short");
                                     }
 
+                                    if (buf[0] >= stored_colors)
+                                        throw image_load_error("bmp load error: invalid color palette index");
                                     rgb_pixel p;
                                     p.red   = red[buf[0]];
                                     p.green = green[buf[0]];
@@ -393,6 +440,8 @@ namespace dlib
                                         {
                                             throw image_load_error("bmp load error 21.3: file too short");
                                         }
+                                        if (buf[0] >= stored_colors)
+                                            throw image_load_error("bmp load error: invalid color palette index");
                                         rgb_pixel p;
                                         p.red   = red[buf[0]];
                                         p.green = green[buf[0]];
@@ -404,7 +453,7 @@ namespace dlib
 
                                     // if we read an uneven number of bytes then we need to read and
                                     // discard the next byte.
-                                    if ((command&1) != 1)
+                                    if ((command&1) == 1)
                                     {
                                         if (in.sgetn(reinterpret_cast<char*>(buf),1) != 1)
                                         {
@@ -425,6 +474,9 @@ namespace dlib
 
                                     throw image_load_error("bmp load error 21.5: file data corrupt");
                                 }
+
+                                if (command >= stored_colors)
+                                    throw image_load_error("bmp load error: invalid color palette index");
 
                                 // put the bytes into the image
                                 for (unsigned int i = 0; i < count; ++i)
@@ -449,14 +501,14 @@ namespace dlib
                     {
                         // figure out how the pixels are packed
                         long padding;
-                        if (bfSize - bfOffBits == biWidth*biHeight*3)
+                        if (has_data_size && data_size == biWidth*biHeight*3)
                             padding = 0;
                         else
-                            padding = 4 - (biWidth*3)%4;
+                            padding = (4 - (biWidth*3)%4)%4;
 
                         // check for this case.  It shouldn't happen but some BMP writers screw up the files
                         // so we have to do this.
-                        if (biHeight*(biWidth*3+padding) > bfSize - bfOffBits)
+                        if (has_data_size && biHeight*(biWidth*3+padding) > data_size)
                             padding = 0;
                         
                         // seek to the start of the pixel data
