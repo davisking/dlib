@@ -188,6 +188,15 @@ namespace dlib
             roc_curve.push_back(p);
         }
 
+        // A threshold accepts all the detections with an equal score or none of them.  So all the
+        // points with the same threshold need the rates we get once the whole run of equal scores
+        // is included, which are the ones in the last point of the run.
+        for (unsigned long i = roc_curve.size()-1; i > 0; --i)
+        {
+            if (roc_curve[i-1].detection_threshold == roc_curve[i].detection_threshold)
+                roc_curve[i-1] = roc_curve[i];
+        }
+
         return roc_curve;
     }
 
