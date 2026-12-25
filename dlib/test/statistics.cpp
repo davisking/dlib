@@ -1065,6 +1065,39 @@ namespace
             DLIB_TEST(std::abs(event_correlation(10,1000,9,2000) - 3.69672251700842) < 1e-11);
         }
 
+        void test_roc_curve_with_equal_scores()
+        {
+            print_spinner();
+            dlib::rand rnd;
+            for (int round = 0; round < 100; ++round)
+            {
+                // Draw the scores from a few integers so that many of them are equal.
+                std::vector<double> true_detections, false_detections;
+                const int num_true = rnd.get_random_32bit_number()%10 + 1;
+                const int num_false = rnd.get_random_32bit_number()%10 + 1;
+                for (int i = 0; i < num_true; ++i)
+                    true_detections.push_back(rnd.get_random_32bit_number()%5);
+                for (int i = 0; i < num_false; ++i)
+                    false_detections.push_back(rnd.get_random_32bit_number()%4);
+
+                const std::vector<roc_point> roc = compute_roc_curve(true_detections, false_detections);
+                DLIB_TEST(roc.size() == true_detections.size() + false_detections.size());
+                for (size_t i = 0; i < roc.size(); ++i)
+                {
+                    // Accept everything with a score at or above the threshold.
+                    const double thresh = roc[i].detection_threshold;
+                    const double tpr = sum(mat(true_detections) >= thresh)/(double)num_true;
+                    const double fpr = sum(mat(false_detections) >= thresh)/(double)num_false;
+                    DLIB_TEST_MSG(std::abs(roc[i].true_positive_rate - tpr) < 1e-12,
+                        roc[i].true_positive_rate << " != " << tpr);
+                    DLIB_TEST_MSG(std::abs(roc[i].false_positive_rate - fpr) < 1e-12,
+                        roc[i].false_positive_rate << " != " << fpr);
+                    if (i > 0)
+                        DLIB_TEST(roc[i-1].detection_threshold >= thresh);
+                }
+            }
+        }
+
         void perform_test (
         )
         {
@@ -1094,6 +1127,7 @@ namespace
             test_running_stats_decayed();
             test_running_scalar_covariance_decayed();
             test_equal_error_rate();
+            test_roc_curve_with_equal_scores();
             test_probability_values_are_increasing();
         }
     } a;
