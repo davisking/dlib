@@ -975,6 +975,46 @@ namespace
             DLIB_TEST_MSG(result.second == 2, result.second);
         }
 
+        void test_random_subset_selector_is_uniform()
+        {
+            print_spinner();
+            dlib::rand rnd;
+            const int num_rounds = 100000;
+            // Every item must have the same chance of ending up in the subset, no matter when it
+            // was added.
+            for (const auto& sizes : {std::make_pair(1,2), std::make_pair(1,3), std::make_pair(3,4), std::make_pair(5,10)})
+            {
+                const int subset_size = sizes.first;
+                const int num_items = sizes.second;
+                std::vector<double> counts(num_items);
+                random_subset_selector<int> subset;
+                subset.set_seed(cast_to_string(rnd.get_random_32bit_number()));
+                for (int round = 0; round < num_rounds; ++round)
+                {
+                    subset.set_max_size(subset_size);
+                    for (int i = 0; i < num_items; ++i)
+                    {
+                        // Use both ways of adding an item.
+                        if (round%2 == 0 || subset.next_add_accepts())
+                            subset.add(i);
+                        else
+                            subset.add();
+                    }
+                    DLIB_TEST(subset.size() == (size_t)subset_size);
+                    for (auto i : subset)
+                        ++counts[i];
+                }
+
+                const double expected = subset_size/(double)num_items;
+                for (int i = 0; i < num_items; ++i)
+                {
+                    DLIB_TEST_MSG(std::abs(counts[i]/num_rounds - expected) < 0.01,
+                        "item " << i << " of " << num_items << " selected with probability "
+                        << counts[i]/num_rounds << ", expected " << expected);
+                }
+            }
+        }
+
         void test_running_stats_decayed()
         {
             print_spinner();
@@ -1075,6 +1115,7 @@ namespace
 
             test_random_subset_selector();
             test_random_subset_selector2();
+            test_random_subset_selector_is_uniform();
             test_running_covariance();
             test_running_cross_covariance();
             test_running_cross_covariance_sparse();
