@@ -6,6 +6,7 @@
 #include <dlib/global_optimization.h>
 #include <sstream>
 #include <string>
+#include <cmath>
 #include <cstdlib>
 #include <ctime>
 #include <vector>
@@ -94,6 +95,45 @@ namespace
                 DLIB_CASSERT(objval(mat(vect)) - objval(result.x) < 1e-13);
             }
 
+            test_linear_output_interpolation();
+        }
+
+        void test_linear_output_interpolation (
+        )
+        {
+            print_spinner();
+            dlib::rand rnd;
+            isotonic_regression mr;
+
+            // Data that is already monotonic is its own isotonic regression.
+            std::vector<double> vect = {1, 2, 3, 4, 5};
+            mr.fit_with_linear_output_interpolation(vect);
+            DLIB_TEST(max(abs(mat(vect) - mat(std::vector<double>{1, 2, 3, 4, 5}))) < 1e-13);
+
+            // The step function is 1,1,3,3.
+            vect = {2, 0, 4, 2};
+            mr.fit_with_linear_output_interpolation(vect);
+            DLIB_TEST(max(abs(mat(vect) - mat(std::vector<double>{1, 1.5, 2.5, 3}))) < 1e-13);
+
+            // Reversing and negating the input must do the same to the output.
+            for (int iter = 0; iter < 100; ++iter)
+            {
+                std::vector<double> a;
+                for (int i = 0; i < 20; ++i)
+                    a.push_back(i + 5*rnd.get_random_gaussian());
+                std::vector<double> b(a.rbegin(), a.rend());
+                for (auto& val : b)
+                    val = -val;
+
+                mr.fit_with_linear_output_interpolation(a);
+                mr.fit_with_linear_output_interpolation(b);
+                for (size_t i = 0; i < a.size(); ++i)
+                {
+                    DLIB_TEST(std::abs(a[i] + b[b.size()-1-i]) < 1e-12);
+                    if (i > 0)
+                        DLIB_TEST(a[i-1] <= a[i] + 1e-12);
+                }
+            }
         }
     } a;
 
