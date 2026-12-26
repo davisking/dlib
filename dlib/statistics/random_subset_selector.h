@@ -148,8 +148,8 @@ namespace dlib
                 items[rnd.get_random_32bit_number()%items.size()] = new_item;
             }
 
-            update_next_add_accepts();
             ++count;
+            update_next_add_accepts();
         }
 
         void add (
@@ -162,8 +162,8 @@ namespace dlib
                 << "\n\t this: " << this
                 );
 
-            update_next_add_accepts();
             ++count;
+            update_next_add_accepts();
         }
 
         void swap (
