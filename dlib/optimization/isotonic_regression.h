@@ -74,17 +74,21 @@ namespace dlib
                 if (i+1 < blocks.size())
                     next = (blocks[i+1].avg+block.avg)/2;
 
+                // The output goes from prev at the start of the block, to block.avg in its
+                // middle, to next at its end.  Element k covers [k,k+1), so we evaluate
+                // the line at the center of that interval.
+                const double mid = block.num/2.0;
                 for (size_t k = 0; k < block.num; ++k)
                 {
-                    const auto mid = block.num/2.0;
-                    if (k < mid)
+                    const double pos = k + 0.5;
+                    if (pos < mid)
                     {
-                        const double alpha = k/mid;
+                        const double alpha = pos/mid;
                         set_val(*obegin++, (1-alpha)*prev + alpha*block.avg);
                     }
                     else
                     {
-                        const double alpha = k/mid-1;
+                        const double alpha = pos/mid-1;
                         set_val(*obegin++, alpha*next + (1-alpha)*block.avg);
                     }
                 }
