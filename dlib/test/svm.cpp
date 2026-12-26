@@ -732,6 +732,64 @@ namespace
 
 // ----------------------------------------------------------------------------------------
 
+    // Returns a decision function that outputs the sample itself, minus the bias.
+    struct identity_trainer
+    {
+        typedef matrix<double,1,1> sample_type;
+        typedef linear_kernel<sample_type> kernel_type;
+        typedef kernel_type::scalar_type scalar_type;
+        typedef kernel_type::mem_manager_type mem_manager_type;
+        typedef decision_function<kernel_type> trained_function_type;
+
+        template <typename samples_type, typename labels_type>
+        trained_function_type train (
+            const samples_type&,
+            const labels_type&
+        ) const
+        {
+            matrix<scalar_type,0,1> alpha(1);
+            matrix<sample_type,0,1> basis(1);
+            alpha(0) = 1;
+            basis(0)(0) = 1;
+            return trained_function_type(alpha, 0, kernel_type(), basis);
+        }
+    };
+
+    void test_roc_trainer (
+    )
+    {
+        print_spinner();
+
+        // The score that decides the bias is negative, zero, and positive.
+        for (const double offset : {-10.0, 0.0, 10.0})
+        {
+            // The classes overlap, so no bias gets every sample right.
+            std::vector<identity_trainer::sample_type> samples;
+            std::vector<double> labels;
+            for (int i = -3; i <= 3; ++i)
+            {
+                identity_trainer::sample_type sample;
+                sample = offset + 3 + i;
+                samples.push_back(sample);
+                labels.push_back(+1);
+                sample = offset - 3 + i;
+                samples.push_back(sample);
+                labels.push_back(-1);
+            }
+
+            const auto df1 = roc_c1_trainer(identity_trainer(), 1).train(samples, labels);
+            const auto df2 = roc_c2_trainer(identity_trainer(), 1).train(samples, labels);
+
+            DLIB_TEST(test_binary_decision_function(df1, samples, labels)(0) == 1);
+            DLIB_TEST(test_binary_decision_function(df2, samples, labels)(1) == 1);
+            // Only the sample at the threshold is lost in the other class.
+            DLIB_TEST(test_binary_decision_function(df1, samples, labels)(1) == 6.0/7);
+            DLIB_TEST(test_binary_decision_function(df2, samples, labels)(0) == 6.0/7);
+        }
+    }
+
+// ----------------------------------------------------------------------------------------
+
     class svm_tester : public tester
     {
     public:
@@ -751,6 +809,7 @@ namespace
             test_regression();
             test_anomaly_detection();
             test_svm_trainer2();
+            test_roc_trainer();
         }
     } a;
 

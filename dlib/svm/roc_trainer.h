@@ -5,6 +5,7 @@
 
 #include "roc_trainer_abstract.h"
 #include "../algs.h"
+#include <cmath>
 #include <limits>
 
 namespace dlib
@@ -102,14 +103,16 @@ namespace dlib
 
             df.b = scores[idx];
 
-            // In this case add a very small extra amount to the bias so that all the samples
-            // with the class_selection label are classified correctly.
+            // In this case move the bias just past the selected score so that all the samples
+            // with the class_selection label are classified correctly.  The direction must
+            // not depend on the sign of the bias.
             if (desired_accuracy == 1)
             {
+                const scalar_type inf = std::numeric_limits<scalar_type>::infinity();
                 if (class_selection == +1)
-                    df.b -= std::numeric_limits<scalar_type>::epsilon()*df.b;
+                    df.b = std::nextafter(df.b, -inf);
                 else
-                    df.b += std::numeric_limits<scalar_type>::epsilon()*df.b;
+                    df.b = std::nextafter(df.b, inf);
             }
 
             return df;
