@@ -9,6 +9,7 @@
 #include <dlib/optimization.h>
 #include <dlib/statistics/running_gradient.h>
 #include <dlib/filtering.h>
+#include <dlib/graph_utils_threaded.h>
 
 using namespace dlib;
 using namespace std;
@@ -133,8 +134,38 @@ string print_momentum_filter(const momentum_filter& r)
 
 // ----------------------------------------------------------------------------------------
 
+py::list hash_dense_samples (
+    const column_vectors& samples,
+    unsigned long num_threads,
+    dlib::uint64 seed
+)
+/*!
+    ensures
+        - Returns a list of the hash_similar_angles_64(seed) values of the
+          samples in input order, using num_threads worker threads.
+    throws
+        - py::error_already_set with a Python ValueError if any sample is empty.
+!*/
+{
+    for (const auto& sample : samples)
+        pyassert(sample.size() > 0, "Each sample must be a nonempty vector.");
+
+    std::vector<dlib::uint64> hashes;
+    hash_samples(samples, hash_similar_angles_64(seed), num_threads, hashes);
+    return vector_to_python_list(hashes);
+}
+
+// ----------------------------------------------------------------------------------------
+
 void bind_other(py::module &m)
 {
+    m.def("hash_samples", hash_dense_samples, py::arg("samples"),
+        py::arg("num_threads") = 1, py::arg("seed") = 0,
+        "Return a list of 64-bit locality-sensitive hashes in input order.\n"
+        "Vectors pointing in similar directions tend to differ in fewer bits.\n"
+        "Pass a dlib.vectors of nonempty vectors and use the same seed for\n"
+        "batches you want to compare. num_threads sets the number of workers.");
+
     m.def("max_cost_assignment", _max_cost_assignment, py::arg("cost"),
 "requires    \n\
     - cost.nr() == cost.nc()    \n\
