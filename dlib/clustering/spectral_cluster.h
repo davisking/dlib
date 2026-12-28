@@ -44,6 +44,11 @@ namespace dlib
             D(r) = sum(rowm(K,r));
         D = sqrt(reciprocal(D));
         K = diagm(D)*K*diagm(D); 
+        // The eigenvalues of K are between -1 and 1, but we use the SVD below to find the largest
+        // ones, and the SVD orders them by absolute value.  Adding 1 to all the eigenvalues makes
+        // them non-negative, so both orders are the same, and doesn't change the eigenvectors.
+        for (long r = 0; r < K.nr(); ++r)
+            K(r,r) += 1;
         matrix<double> u,w,v;
         // Use the normal SVD routine unless the matrix is really big, then use the fast
         // approximate version.

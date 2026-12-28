@@ -340,6 +340,48 @@ namespace
         DLIB_TEST(-2 <= r[0].lower && r[0].lower < r[0].upper && r[0].upper <= 1);
     }
 
+    void test_spectral_cluster (
+        dlib::rand& rnd
+    )
+    {
+        print_spinner();
+        typedef matrix<double,2,1> sample_type;
+        typedef radial_basis_kernel<sample_type> kernel_type;
+
+        // Well separated groups of samples must be recovered whatever their size.  A group of
+        // 2 samples matters since it gives the similarity matrix an eigenvalue close to -1,
+        // which must not be confused with the eigenvalues close to 1 that identify the groups.
+        for (unsigned long num_groups = 2; num_groups <= 4; ++num_groups)
+        {
+            for (unsigned long group_size = 2; group_size <= 5; ++group_size)
+            {
+                std::vector<sample_type> samples;
+                std::vector<unsigned long> groups;
+                for (unsigned long i = 0; i < num_groups*group_size; ++i)
+                {
+                    groups.push_back(i%num_groups);
+                    sample_type samp;
+                    samp = 10.0*groups.back() + rnd.get_random_double(), rnd.get_random_double();
+                    samples.push_back(samp);
+                }
+
+                const std::vector<unsigned long> labels = spectral_cluster(kernel_type(0.1), samples, num_groups);
+                DLIB_TEST(labels.size() == samples.size());
+                for (unsigned long i = 0; i < labels.size(); ++i)
+                {
+                    DLIB_TEST(labels[i] < num_groups);
+                    for (unsigned long j = 0; j < labels.size(); ++j)
+                    {
+                        DLIB_TEST_MSG((labels[i] == labels[j]) == (groups[i] == groups[j]),
+                            "num_groups: " << num_groups << "  group_size: " << group_size);
+                    }
+                }
+            }
+        }
+    }
+
+// ----------------------------------------------------------------------------------------
+
     class test_clustering : public tester
     {
     public:
@@ -397,6 +439,9 @@ namespace
 
             for (int i = 0; i < 10; ++i)
                 test_chinese_whispers(rnd);
+
+            for (int i = 0; i < 10; ++i)
+                test_spectral_cluster(rnd);
 
 
         }
