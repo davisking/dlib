@@ -63,7 +63,9 @@ namespace dlib
                     right_avg /= tmp;
 
 
-                while(left_idx+1 < sorted.size() && sorted[left_idx] <= left_avg)
+                // Stop at thresh.  When the left group is empty left_avg is just 0, which
+                // says nothing about where the pixels are if some of them are negative.
+                while(left_idx < thresh && sorted[left_idx] <= left_avg)
                     ++left_idx;
                 while(right_idx+1 < sorted.size() && sorted[right_idx] <= right_avg)
                     ++right_idx;

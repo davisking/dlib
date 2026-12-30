@@ -2267,6 +2267,75 @@ namespace
         }
     }
 
+    double sum_abs_deviations (
+        const std::vector<double>& pixels,
+        const double thresh
+    )
+    /*!
+        ensures
+            - Splits pixels into those < thresh and those >= thresh, and returns the sum
+              of absolute deviations between each pixel and the mean of its group.
+    !*/
+    {
+        running_stats<double> low, high;
+        for (auto p : pixels)
+            (p < thresh ? low : high).add(p);
+
+        double score = 0;
+        for (auto p : pixels)
+            score += std::abs(p - (p < thresh ? low.mean() : high.mean()));
+        return score;
+    }
+
+    bool is_best_partition (
+        const std::vector<double>& pixels,
+        const double thresh
+    )
+    /*!
+        ensures
+            - Returns true if no other pixel value gives a smaller
+              sum_abs_deviations() than thresh, up to rounding error.
+    !*/
+    {
+        const double score = sum_abs_deviations(pixels, thresh);
+        for (auto p : pixels)
+        {
+            if (sum_abs_deviations(pixels, p) < score - 1e-6)
+                return false;
+        }
+        return true;
+    }
+
+    template <typename pixel_type>
+    void test_partition_pixels_negative_values()
+    {
+        dlib::rand rnd;
+        for (int round = 0; round < 100; ++round)
+        {
+            print_spinner();
+            for (int offset : {0, 128, 256})
+            {
+                matrix<pixel_type> img(4,7);
+                for (auto& p : img)
+                    p = rnd.get_random_8bit_number() - offset;
+
+                pixel_type thresh, thresh2;
+                partition_pixels(img, thresh, thresh2);
+                DLIB_TEST(thresh == partition_pixels(img));
+
+                std::vector<double> pixels, pixels2;
+                for (auto p : img)
+                {
+                    pixels.push_back(p);
+                    if (p >= thresh)
+                        pixels2.push_back(p);
+                }
+                DLIB_TEST(is_best_partition(pixels, thresh));
+                DLIB_TEST(is_best_partition(pixels2, thresh2));
+            }
+        }
+    }
+
     template<typename interpolation_type = interpolate_bilinear>
     void test_resize_image_with_interpolation()
     {
@@ -3081,6 +3150,8 @@ namespace
             }
 
             test_partition_pixels();
+            test_partition_pixels_negative_values<float>();
+            test_partition_pixels_negative_values<int16>();
             test_resize_image_with_interpolation<interpolate_bilinear>();
             test_null_rotate_image_with_interpolation();
             test_null_rotate_image_with_interpolation_quadratic();
