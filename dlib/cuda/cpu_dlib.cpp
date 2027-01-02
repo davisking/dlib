@@ -2176,7 +2176,15 @@ namespace dlib
             const auto d = dest.host();
             const auto s = src.host();
             for (size_t i = 0; i < src.size(); ++i)
-                d[i] = 0.5f*s[i]*(1.0f + std::erf(s[i]/sqrt_2));
+            {
+                // 1 + erf(x/sqrt(2)) cancels for x < 0 and returns 0 below about x = -8.3.
+                // erfc(-x/sqrt(2)) is the same value without the sum but costs more, so it is
+                // only used below -3: above that the sum loses no digit of the float result.
+                if (s[i] < -3)
+                    d[i] = 0.5f*s[i]*std::erfc(-s[i]/sqrt_2);
+                else
+                    d[i] = 0.5f*s[i]*(1.0f + std::erf(s[i]/sqrt_2));
+            }
         }
 
         void gelu_gradient (
@@ -2188,7 +2196,8 @@ namespace dlib
             const float beta = 1.0f / std::sqrt(2.0f * pi);
             const auto compute_gradient = [beta](float x)
             {
-                const float cdf = 0.5f*(1.0f + std::erf(x/sqrt_2));
+                // Same as in gelu(): erfc(-x/sqrt(2)) below -3, where 1 + erf(x/sqrt(2)) cancels.
+                const float cdf = x < -3 ? 0.5f*std::erfc(-x/sqrt_2) : 0.5f*(1.0f + std::erf(x/sqrt_2));
                 const float pdf = beta*std::exp(-0.5f*x*x);
                 return cdf + x * pdf;
             };
