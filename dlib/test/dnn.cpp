@@ -946,6 +946,33 @@ namespace
             )
     }
 
+    void test_gelu_negative_tail()
+    {
+        // cpu::gelu and cpu::gelu_gradient must keep the negative tail, where
+        // 1 + erf(x/sqrt(2)) cancels, as cuda::gelu does with normcdf()
+        print_spinner();
+        const float x[] = {-4, -6, -8, -10, -12};
+        const long n = sizeof(x)/sizeof(x[0]);
+        resizable_tensor src(1, n), dest, grad, gradient_input;
+        std::copy(x, x + n, src.host());
+        dest.copy_size(src);
+        grad.copy_size(src);
+        gradient_input.copy_size(src);
+        grad = 0;
+        gradient_input = 1;
+        cpu::gelu(dest, src);
+        cpu::gelu_gradient(grad, src, gradient_input);
+        for (long i = 0; i < n; ++i)
+        {
+            const double v = x[i];
+            const double cdf = 0.5*std::erfc(-v/std::sqrt(2.0));
+            const double gelu = v*cdf;
+            const double deriv = cdf + v*std::exp(-0.5*v*v)/std::sqrt(2*pi);
+            DLIB_TEST_MSG(std::abs(dest.host()[i] - gelu) <= 1e-5*std::abs(gelu), v << " " << dest.host()[i] << " " << gelu);
+            DLIB_TEST_MSG(std::abs(grad.host()[i] - deriv) <= 1e-5*std::abs(deriv), v << " " << grad.host()[i] << " " << deriv);
+        }
+    }
+
     void test_smelu()
     {
         IF_DLIB_USE_CUDA(
@@ -5871,6 +5898,7 @@ void test_multm_prev()
             test_clipped_relu();
             test_elu();
             test_gelu();
+            test_gelu_negative_tail();
             test_smelu();
             test_silu();
             test_batch_normalize();
